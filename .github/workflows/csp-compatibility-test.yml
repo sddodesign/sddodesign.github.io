@@ -91,7 +91,7 @@ jobs:
                 await page.waitForFunction(()=>!document.getElementById('lightbox').hidden&&document.getElementById('project-title').textContent==='Polza');
                 await page.waitForFunction(()=>{const im=document.querySelector('.featured-media img');return im&&im.complete&&im.naturalWidth>0;});
                 if(name==='desktop') await page.keyboard.press('Escape');
-                else await page.locator('.close-control').click();
+                else await page.touchscreen.tap(5,5);
                 await page.waitForFunction(()=>document.getElementById('lightbox').hidden);
                 console.log(name+' grid, themes and Polza passed');
                 await page.locator('[data-filter="posters"]').click();
