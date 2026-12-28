@@ -1,0 +1,139 @@
+name: CSP compatibility check (temporary)
+on:
+  push:
+    branches:
+      - security/csp-ci-20261228
+    paths:
+      - .github/workflows/csp-compatibility-test.yml
+permissions:
+  contents: read
+jobs:
+  browser-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Checkout test branch
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Check local assets and inline hash
+        run: |
+          python3 - <<'PY'
+          import re, json, hashlib, base64
+          from pathlib import Path
+          h=Path("index.html").read_text(encoding="utf-8")
+          inline=re.search(r"<script>(.*?)</script>",h,re.S).group(1)
+          digest=base64.b64encode(hashlib.sha256(inline.encode()).digest()).decode()
+          assert "'sha256-"+digest+"'" in h, "Inline theme hash mismatch"
+          p=Path("projects.js").read_text(encoding="utf-8")
+          catalog=json.loads(p[p.index("{"):p.rindex("}")+1])
+          paths=set(re.findall(r'"(assets/[^"]+)"',p))
+          paths.update(re.findall(r'"(assets/[^"]+)"',Path("app.js").read_text(encoding="utf-8")))
+          paths.update(re.findall(r'"(assets/[^"]+)"',Path("style.css").read_text(encoding="utf-8")))
+          missing=[path for path in paths if not Path(path).is_file()]
+          assert not missing, missing
+          assert len(catalog["projects"])==89
+          print("Verified inline hash, 89 projects and",len(paths),"unique local asset paths")
+          PY
+      - name: Install isolated official Playwright package
+        run: |
+          mkdir -p "$RUNNER_TEMP/csp-check"
+          npm install --prefix "$RUNNER_TEMP/csp-check" --ignore-scripts --no-save --package-lock=false playwright@1.57.0
+          "$RUNNER_TEMP/csp-check/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Test actual portfolio in Chromium
+        run: |
+          python3 -m http.server 8765 --bind 127.0.0.1 > "$RUNNER_TEMP/csp-http.log" 2>&1 &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
+          for i in $(seq 1 15); do
+            if curl -fsS http://127.0.0.1:8765/ -o /dev/null; then break; fi
+            sleep 1
+          done
+          cat > "$RUNNER_TEMP/csp-check/check.cjs" <<'JS'
+          const {chromium}=require('playwright');
+          const assert=require('node:assert/strict');
+          const base='http://127.0.0.1:8765/';
+          const viewports=[
+            {name:'desktop',viewport:{width:1440,height:900},deviceScaleFactor:1,hasTouch:false,isMobile:false},
+            {name:'tablet',viewport:{width:820,height:1180},deviceScaleFactor:2,hasTouch:true,isMobile:true},
+            {name:'phone',viewport:{width:393,height:852},deviceScaleFactor:2.75,hasTouch:true,isMobile:true}
+          ];
+          (async()=>{
+            const browser=await chromium.launch();
+            try {
+              for(const {name,...options} of viewports) {
+                const context=await browser.newContext({...options,reducedMotion:'no-preference'});
+                const page=await context.newPage();
+                const errors=[],badResponses=[];
+                page.on('pageerror',e=>errors.push(String(e)));
+                page.on('response',r=>{if(r.status()>=400&&r.url().startsWith(base))badResponses.push(r.status()+' '+r.url());});
+                await page.addInitScript(()=>{
+                  window.__cspTestViolations=[];
+                  document.addEventListener('securitypolicyviolation',e=>window.__cspTestViolations.push({directive:e.effectiveDirective,blocked:e.blockedURI}));
+                });
+                await page.goto(base,{waitUntil:'domcontentloaded'});
+                await page.waitForFunction(()=>document.querySelectorAll('.work').length===89);
+                await page.waitForFunction(()=>Array.from(document.querySelectorAll('.work')).every(el=>el.getBoundingClientRect().width>20&&el.getBoundingClientRect().height>20));
+                await page.evaluate(()=>document.fonts.ready);
+                assert.equal(await page.evaluate(()=>document.fonts.check('400 16px "Geist Mono"')),true);
+                await page.locator('.theme-toggle').click();
+                assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
+                await page.reload({waitUntil:'domcontentloaded'});
+                await page.waitForFunction(()=>document.querySelectorAll('.work').length===89);
+                assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
+                await page.locator('.theme-toggle').click();
+                assert.equal(await page.locator('html').getAttribute('data-theme'),null);
+                await page.locator('[data-filter="identity"]').click();
+                await page.waitForFunction(()=>document.querySelectorAll('.work').length===28);
+                await page.locator('.work[data-project="i19"]').click();
+                await page.waitForFunction(()=>!document.getElementById('lightbox').hidden&&document.getElementById('project-title').textContent==='Polza');
+                await page.waitForFunction(()=>{const im=document.querySelector('.featured-media img');return im&&im.complete&&im.naturalWidth>0;});
+                await page.locator('.close-control').click();
+                await page.waitForFunction(()=>document.getElementById('lightbox').hidden);
+                await page.locator('[data-filter="posters"]').click();
+                await page.waitForFunction(()=>document.querySelectorAll('.work').length===61);
+                await page.locator('[data-filter="all"]').click();
+                await page.waitForFunction(()=>document.querySelectorAll('.work').length===89);
+                for(const [id,total] of [['p01',5],['p02',5],['p08',9]]){
+                  await page.goto(base+'#'+id,{waitUntil:'domcontentloaded'});
+                  await page.waitForFunction(()=>!document.getElementById('lightbox').hidden&&document.querySelectorAll('.carousel-plane').length===5);
+                  assert.equal(await page.locator('.slide-count').textContent(),'01 / '+String(total).padStart(2,'0'));
+                  await page.waitForFunction(()=>Array.from(document.querySelectorAll('.carousel-plane img')).some(i=>i.complete&&i.naturalWidth>0));
+                  if(name==='desktop') await page.keyboard.press('ArrowRight');
+                  else await page.locator('.inline-next').click();
+                  await page.waitForFunction(()=>document.querySelector('.persistent-carousel')?.dataset.moving==='true');
+                  await page.waitForFunction(()=>!document.querySelector('.persistent-carousel')?.dataset.moving&&document.querySelector('.slide-count').textContent.startsWith('02'));
+                  if(name==='desktop') await page.keyboard.press('ArrowLeft');
+                  else await page.locator('.inline-previous').click();
+                  await page.waitForFunction(()=>!document.querySelector('.persistent-carousel')?.dataset.moving&&document.querySelector('.slide-count').textContent.startsWith('01'));
+                  if(name!=='desktop'){
+                    await page.evaluate(()=>{
+                      const el=document.querySelector('.featured-media');
+                      const start=new Touch({identifier:1,target:el,clientX:300,clientY:300});
+                      const end=new Touch({identifier:1,target:el,clientX:100,clientY:300});
+                      el.dispatchEvent(new TouchEvent('touchstart',{bubbles:true,touches:[start],changedTouches:[start]}));
+                      el.dispatchEvent(new TouchEvent('touchend',{bubbles:true,touches:[],changedTouches:[end]}));
+                    });
+                    await page.waitForFunction(()=>!document.querySelector('.persistent-carousel')?.dataset.moving&&document.querySelector('.slide-count').textContent.startsWith('02'));
+                  }
+                }
+                for(const id of ['p04','p49']){
+                  await page.goto(base+'#'+id,{waitUntil:'domcontentloaded'});
+                  await page.waitForFunction(()=>{const v=document.querySelector('.featured-media video');return v&&v.readyState>=1&&v.videoWidth>0;},{},{timeout:30000});
+                }
+                const violations=await page.evaluate(()=>window.__cspTestViolations);
+                assert.deepEqual(violations,[],'Unexpected CSP violations in '+name);
+                assert.deepEqual(errors,[],'JS runtime errors in '+name);
+                assert.deepEqual(badResponses,[],'HTTP failures in '+name);
+                // Confirm that a harmless unauthorized inline script is blocked.
+                await page.evaluate(()=>{const el=document.createElement('script');el.textContent='window.__cspUnexpectedExecution = true';document.head.append(el);});
+                await page.waitForFunction(()=>window.__cspTestViolations.some(v=>v.directive.startsWith('script-src')&&v.blocked==='inline'));
+                assert.equal(await page.evaluate(()=>Boolean(window.__cspUnexpectedExecution)),false);
+                console.log('PASS '+name+': grid, categories, themes after reload, Polza, three animated galleries, video metadata, no unexpected violations, inline script blocked');
+                await context.close();
+              }
+            }finally{await browser.close();}
+          })().catch(e=>{console.error(e);process.exit(1);});
+          JS
+          node "$RUNNER_TEMP/csp-check/check.cjs"
