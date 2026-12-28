@@ -65,7 +65,8 @@ jobs:
               for(const {name,...options} of viewports) {
                 const context=await browser.newContext({...options,reducedMotion:'no-preference'});
                 const page=await context.newPage();
-                const errors=[],badResponses=[];
+                const errors=[],badResponses=[],cspConsole=[];
+                page.on('console',m=>{if(m.type()==='error'&&/Content Security Policy|violates.*directive/i.test(m.text()))cspConsole.push(m.text());});
                 page.on('pageerror',e=>errors.push(String(e)));
                 page.on('response',r=>{if(r.status()>=400&&r.url().startsWith(base))badResponses.push(r.status()+' '+r.url());});
                 await page.addInitScript(()=>{
@@ -89,13 +90,16 @@ jobs:
                 await page.locator('.work[data-project="i19"]').click();
                 await page.waitForFunction(()=>!document.getElementById('lightbox').hidden&&document.getElementById('project-title').textContent==='Polza');
                 await page.waitForFunction(()=>{const im=document.querySelector('.featured-media img');return im&&im.complete&&im.naturalWidth>0;});
-                await page.locator('.close-control').click();
+                if(name==='desktop') await page.keyboard.press('Escape');
+                else await page.locator('.close-control').click();
                 await page.waitForFunction(()=>document.getElementById('lightbox').hidden);
+                console.log(name+' grid, themes and Polza passed');
                 await page.locator('[data-filter="posters"]').click();
                 await page.waitForFunction(()=>document.querySelectorAll('.work').length===61);
                 await page.locator('[data-filter="all"]').click();
                 await page.waitForFunction(()=>document.querySelectorAll('.work').length===89);
                 for(const [id,total] of [['p01',5],['p02',5],['p08',9]]){
+                  console.log(name+' testing gallery '+id);
                   await page.goto(base+'#'+id,{waitUntil:'domcontentloaded'});
                   await page.waitForFunction(()=>!document.getElementById('lightbox').hidden&&document.querySelectorAll('.carousel-plane').length===5);
                   assert.equal(await page.locator('.slide-count').textContent(),'01 / '+String(total).padStart(2,'0'));
@@ -124,6 +128,7 @@ jobs:
                 }
                 const violations=await page.evaluate(()=>window.__cspTestViolations);
                 assert.deepEqual(violations,[],'Unexpected CSP violations in '+name);
+                assert.deepEqual(cspConsole,[],'Unexpected CSP console errors in '+name);
                 assert.deepEqual(errors,[],'JS runtime errors in '+name);
                 assert.deepEqual(badResponses,[],'HTTP failures in '+name);
                 // Confirm that a harmless unauthorized inline script is blocked.
