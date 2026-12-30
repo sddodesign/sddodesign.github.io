@@ -325,6 +325,49 @@
     });
   }
   installThemeToggle();
+  // Use each button's actual computed border width as the common stroke
+  // reference. Non-scaling SVG strokes avoid viewBox-size-dependent weight.
+  // Geist Mono 1.7.0 vertical stem widths measured in 1000 UPM at weights
+  // 100/200/300/400/500 are 32/50/68/86/105 for R, U, E, N.
+  function languageWeightForStroke(stroke,fontSize){
+    const target=1000*stroke/fontSize;
+    const samples=[[100,32],[200,50],[300,68],[400,86],[500,105]];
+    if(target<=samples[0][1])return 100;
+    for(let i=1;i<samples.length;i++){
+      const [w0,s0]=samples[i-1],[w1,s1]=samples[i];
+      if(target<=s1)return Math.round(w0+(w1-w0)*(target-s0)/(s1-s0));
+    }
+    // Current control sizes never need weight above 500.
+    return 500;
+  }
+  function installHeaderStrokeMatching(){
+    const theme=document.querySelector('.theme-toggle'),lang=document.querySelector('.language-toggle');
+    if(!theme||!lang)return;
+    let frame=0,query=null;
+    const set=(el,key,value)=>{if(el.style.getPropertyValue(key)!==value)el.style.setProperty(key,value);};
+    function update(){
+      frame=0;
+      const themeStyle=getComputedStyle(theme),langStyle=getComputedStyle(lang);
+      const themeStroke=parseFloat(themeStyle.borderTopWidth)||1;
+      const langStroke=parseFloat(langStyle.borderTopWidth)||1;
+      const fontSize=parseFloat(langStyle.fontSize)||16;
+      set(theme,'--control-stroke',themeStroke+'px');
+      set(lang,'--language-weight',String(languageWeightForStroke(langStroke,fontSize)));
+    }
+    function schedule(){if(!frame)frame=requestAnimationFrame(update);}
+    function watchResolution(){
+      if(query)query.removeEventListener('change',watchResolution);
+      query=matchMedia('(resolution: '+(window.devicePixelRatio||1)+'dppx)');
+      query.addEventListener('change',watchResolution);
+      schedule();
+    }
+    update();
+    window.addEventListener('resize',schedule,{passive:true});
+    const observer=new ResizeObserver(schedule);
+    observer.observe(theme);observer.observe(lang);
+    watchResolution();
+  }
+  installHeaderStrokeMatching();
   const play=video=>{
     if(motion.matches||document.hidden||!video.paused)return;
     if(video.dataset.deferredSrc){video.src=video.dataset.deferredSrc;delete video.dataset.deferredSrc;}

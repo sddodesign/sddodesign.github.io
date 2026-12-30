@@ -1,4 +1,4 @@
-@font-face{font-family:Geist Mono;src:url("assets/fonts/GeistMono-Thin.woff2") format("woff2");font-style:normal;font-weight:100;font-display:swap}
+@font-face{font-family:Geist Mono Controls;src:url("assets/fonts/GeistMono-Variable.woff2") format("woff2");font-style:normal;font-weight:100 900;font-display:swap}
 @font-face{font-family:Geist Mono;src:url("assets/fonts/GeistMono-Regular.woff") format("woff");font-style:normal;font-weight:400;font-display:swap}
 @font-face{font-family:Geist Mono;src:url("assets/fonts/GeistMono-Medium.woff") format("woff");font-style:normal;font-weight:500;font-display:swap}
 @font-face{font-family:Geist Mono;src:url("assets/fonts/GeistMono-SemiBold.woff") format("woff");font-style:normal;font-weight:600;font-display:swap}
@@ -108,8 +108,9 @@ h1{font-size:clamp(22px,2.48vw,45px);font-weight:600;line-height:1.1;letter-spac
 @media(hover:hover){.filters button:not([aria-pressed="true"]):hover,.theme-toggle:hover,.language-toggle:hover{background:var(--hover);border-color:var(--filter-active);border-radius:calc(var(--filter-height)/2)}.theme-toggle:hover,.language-toggle:hover{border-radius:50%}}
 .theme-toggle,.language-toggle{display:grid;place-items:center;flex:none;width:var(--brand-size);height:var(--brand-size);min-height:var(--brand-size);padding:0;aspect-ratio:1}
 .theme-toggle:active,.language-toggle:active{border-radius:50%}
-.language-toggle{font-weight:100;line-height:1;letter-spacing:0}
-.theme-toggle svg{grid-area:1/1;display:block;width:clamp(20px,1.45vw,24px);height:clamp(20px,1.45vw,24px);fill:none;stroke:currentColor;stroke-width:1.25;stroke-linecap:round;stroke-linejoin:round}
+.language-toggle{font-family:"Geist Mono Controls","Geist Mono","Consolas","Liberation Mono",monospace;font-weight:var(--language-weight,200);line-height:1;letter-spacing:0}
+.theme-toggle svg{grid-area:1/1;display:block;width:clamp(20px,1.45vw,24px);height:clamp(20px,1.45vw,24px);fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round}
+.theme-toggle svg path,.theme-toggle svg circle{vector-effect:non-scaling-stroke;stroke-width:var(--control-stroke,1px)}
 .theme-toggle .theme-sun,:root[data-theme="dark"] .theme-toggle .theme-moon{display:none}
 :root[data-theme="dark"] .theme-toggle .theme-sun{display:block}
 .works{position:relative;width:100%;min-height:200px}
