@@ -236,6 +236,76 @@
     watchResolution();
   }
   installPixelMarks();
+  // Keep the site English on first visit; retain an explicit language choice.
+  const translations={
+    en:{
+      name:'Serge Duriagin',
+      bio:'Graphic Designer with 10 years of experience in visual communication, identity, typography and art direction. Working with Illustrator, Photoshop, InDesign, Figma and generative AI. Combining systematic thinking, digital experimentation, hand drawing and analogue techniques.',
+      title:'Serge Duriagin — Graphic Designer',
+      description:'Serge Duriagin — graphic designer. Visual communication, identity, typography and art direction.',
+      filters:{all:'All Works',identity:'Logo & Identity',posters:'Posters'},
+      categories:'Portfolio categories',projects:'Portfolio projects',contacts:'Contact links',
+      close:'Close project',previous:'Previous image',next:'Next image',navigation:'Image navigation',
+      dark:'Dark mode',toLight:'Switch to light mode',toDark:'Switch to dark mode',
+      languageLabel:'Switch to Russian',languageCode:'RU',targetLang:'ru',
+      open:'open project',image:'image'
+    },
+    ru:{
+      name:'Сергей Дурягин',
+      bio:'Графический дизайнер с 10-летним опытом в области визуальных коммуникаций, айдентики, типографики и арт-дирекшена. Работаю с Illustrator, Photoshop, InDesign, Figma и генеративным ИИ. Сочетаю системное мышление, цифровые эксперименты, ручную графику и аналоговые техники.',
+      title:'Сергей Дурягин — графический дизайнер',
+      description:'Сергей Дурягин — графический дизайнер. Визуальные коммуникации, айдентика, типографика и арт-дирекшен.',
+      filters:{all:'Все работы',identity:'Логотипы и айдентика',posters:'Плакаты'},
+      categories:'Категории портфолио',projects:'Проекты портфолио',contacts:'Контактные ссылки',
+      close:'Закрыть проект',previous:'Предыдущее изображение',next:'Следующее изображение',navigation:'Навигация по изображениям',
+      dark:'Тёмная тема',toLight:'Переключить на светлую тему',toDark:'Переключить на тёмную тему',
+      languageLabel:'Переключить на английский',languageCode:'EN',targetLang:'en',
+      open:'открыть проект',image:'изображение'
+    }
+  };
+  let language='en';
+  const translate=()=>translations[language];
+  const projectLabel=p=>p.title+' — '+translate().open;
+  function updateThemeLabels(button,dark){
+    const t=translate();
+    button.setAttribute('aria-label',t.dark);
+    button.title=dark?t.toLight:t.toDark;
+  }
+  function installLanguageToggle(){
+    const root=document.documentElement,button=document.querySelector('.language-toggle');
+    const name=document.querySelector('.intro h1'),bio=document.querySelector('.intro p');
+    const themeButton=document.querySelector('.theme-toggle'),description=document.querySelector('meta[name="description"]');
+    if(!button)return;
+    function applyLanguage(next,save){
+      language=next==='ru'?'ru':'en';
+      const t=translate();
+      root.lang=language;
+      name.textContent=t.name;bio.textContent=t.bio;
+      document.title=t.title;if(description)description.content=t.description;
+      filters.forEach(el=>{el.textContent=t.filters[el.dataset.filter];});
+      filters[0].parentElement.setAttribute('aria-label',t.categories);
+      works.setAttribute('aria-label',t.projects);
+      document.querySelector('.contacts').setAttribute('aria-label',t.contacts);
+      closeControl.setAttribute('aria-label',t.close);
+      for(const el of [prevControl,inlinePrevControl])el.setAttribute('aria-label',t.previous);
+      for(const el of [nextControl,inlineNextControl])el.setAttribute('aria-label',t.next);
+      lightbox.querySelector('.gallery-controls').setAttribute('aria-label',t.navigation);
+      button.textContent=t.languageCode;
+      button.setAttribute('aria-label',t.languageLabel);button.title=t.languageLabel;
+      button.lang=language;
+      if(themeButton)updateThemeLabels(themeButton,root.dataset.theme==='dark');
+      currentCards.forEach((el,i)=>el.setAttribute('aria-label',projectLabel(visibleProjects[i])));
+      if(save){try{localStorage.setItem('sdd-portfolio-language',language);}catch{}}
+      scrollFilters.reset();
+    }
+    let initial='en';
+    try{initial=localStorage.getItem('sdd-portfolio-language')||'en';}catch{}
+    applyLanguage(initial,false);
+    button.addEventListener('click',()=>applyLanguage(language==='en'?'ru':'en',true));
+    window.addEventListener('storage',e=>{
+      if(e.key==='sdd-portfolio-language'||e.key===null)applyLanguage(e.newValue,false);
+    });
+  }
   function installThemeToggle(){
     const root=document.documentElement,button=document.querySelector('.theme-toggle');
     const themeColor=document.querySelector('meta[name="theme-color"]');
@@ -243,7 +313,7 @@
     function applyTheme(dark,save){
       if(dark)root.dataset.theme='dark';else delete root.dataset.theme;
       button.setAttribute('aria-pressed',String(dark));
-      button.title=dark?'Switch to light mode':'Switch to dark mode';
+      updateThemeLabels(button,dark);
       if(themeColor)themeColor.content=dark?'#000000':'#ffffff';
       if(save){try{localStorage.setItem('sdd-portfolio-theme',dark?'dark':'light');}catch{}}
       root.dispatchEvent(new Event('portfolio-theme-change'));
@@ -415,7 +485,7 @@
     visibleProjects=categoryOrder[filter]||ordered;
     currentCards=visibleProjects.map((p,i)=>{
       const btn=document.createElement('button');btn.type='button';btn.className='work';btn.dataset.project=p.id;
-      btn.setAttribute('aria-label',p.title+' — open project');
+      btn.setAttribute('aria-label',projectLabel(p));
       const m=p.cover||p.media[0];let media;
       if(p.cover?.tone&&!p.cover.hoverSrc)btn.dataset.coverTone=p.cover.tone;
       if(m.kind==='video'){media=mediaElement(m,{deferSrc:true});gridVideos.add(media);}
@@ -536,6 +606,7 @@
       scrollToStart:()=>{window.scrollTo(0,Math.max(0,window.scrollY+anchor.getBoundingClientRect().top-dockTop()));reset();}};
   }
   const scrollFilters=installScrollFilters();
+  installLanguageToggle();
   filters.forEach(btn=>btn.addEventListener('click',()=>{
     if(btn.dataset.filter===filter)return;
     const docked=scrollFilters.isDocked();
@@ -663,7 +734,7 @@
     card.thumb.fetchPriority=Math.abs(role)<=1?'high':'low';
     card.node.style.transform=transformFor(card,s);card.node.style.opacity=String(s.opacity);
     card.node.setAttribute('aria-hidden',role===0?'false':'true');
-    card.sharp.alt=role===0?activeProject.title+' — image '+(card.index+1):'';
+    card.sharp.alt=role===0?activeProject.title+' — '+translate().image+' '+(card.index+1):'';
     card.sharp.style.opacity=role===0?'1':'0';
     card.soft.style.opacity=role===0?'0':'1';
     if(softGeometry.blur)setSoftGeometry(card,softGeometry);
